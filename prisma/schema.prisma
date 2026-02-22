@@ -1,0 +1,656 @@
+// This is your Prisma schema file,
+// learn more about it in the docs: https://pris.ly/d/prisma-schema
+
+generator client {
+  provider = "prisma-client-js"
+}
+
+datasource db {
+  provider = "postgresql"
+}
+
+// ============================================================
+// MULTI-TENANT: EMPRESA & FILIAL
+// ============================================================
+
+model Empresa {
+  id              String    @id @default(cuid())
+  nome            String
+  razaoSocial     String?   @map("razao_social")
+  cnpj            String?   @unique
+  email           String?
+  telefone        String?
+  endereco        String?
+  cidade          String?
+  estado          String?
+  cep             String?
+  logoUrl         String?   @map("logo_url")
+  modulosAtivos   String[]  @default(["produtos", "estoque", "vendas", "financeiro", "clientes", "fornecedores", "relatorios", "usuarios"]) @map("modulos_ativos")
+  configuracoes   Json?     @default("{}")
+  plano           String    @default("basico")
+  ativo           Boolean   @default(true)
+  criadoEm        DateTime  @default(now()) @map("criado_em")
+  atualizadoEm    DateTime  @updatedAt @map("atualizado_em")
+
+  filiais         Filial[]
+  usuarios        Usuario[]
+  produtos        Produto[]
+  categorias      Categoria[]
+  unidadesMedida  UnidadeMedida[]
+  clientes        Cliente[]
+  fornecedores    Fornecedor[]
+  perfis          Perfil[]
+  centrosCusto    CentroCusto[]
+  contasPagar     ContaPagar[]
+  contasReceber   ContaReceber[]
+
+  @@map("empresas")
+}
+
+model Filial {
+  id            String    @id @default(cuid())
+  empresaId     String    @map("empresa_id")
+  nome          String
+  codigo        String?
+  endereco      String?
+  cidade        String?
+  estado        String?
+  cep           String?
+  telefone      String?
+  principal     Boolean   @default(false)
+  ativa         Boolean   @default(true)
+  criadoEm      DateTime  @default(now()) @map("criado_em")
+  atualizadoEm  DateTime  @updatedAt @map("atualizado_em")
+
+  empresa       Empresa   @relation(fields: [empresaId], references: [id], onDelete: Cascade)
+  estoques      Estoque[]
+  movimentacoes EstoqueMovimentacao[]
+  localizacoes  EstoqueLocalizacao[]
+  vendas        Venda[]
+  fluxosCaixa   FluxoCaixa[]
+
+  @@unique([empresaId, codigo])
+  @@map("filiais")
+}
+
+// ============================================================
+// USUÁRIOS, PERFIS E PERMISSÕES
+// ============================================================
+
+model Usuario {
+  id            String    @id @default(cuid())
+  empresaId     String    @map("empresa_id")
+  perfilId      String?   @map("perfil_id")
+  nome          String
+  email         String    @unique
+  senhaHash     String    @map("senha_hash")
+  avatarUrl     String?   @map("avatar_url")
+  ativo         Boolean   @default(true)
+  ultimoAcesso  DateTime? @map("ultimo_acesso")
+  criadoEm      DateTime  @default(now()) @map("criado_em")
+  atualizadoEm  DateTime  @updatedAt @map("atualizado_em")
+
+  empresa       Empresa   @relation(fields: [empresaId], references: [id], onDelete: Cascade)
+  perfil        Perfil?   @relation(fields: [perfilId], references: [id])
+  vendas        Venda[]
+  movimentacoes EstoqueMovimentacao[]
+  auditoriaLogs AuditoriaLog[]
+
+  @@map("usuarios")
+}
+
+model Perfil {
+  id            String    @id @default(cuid())
+  empresaId     String    @map("empresa_id")
+  nome          String
+  descricao     String?
+  nivel         Int       @default(0)
+  criadoEm      DateTime  @default(now()) @map("criado_em")
+  atualizadoEm  DateTime  @updatedAt @map("atualizado_em")
+
+  empresa       Empresa   @relation(fields: [empresaId], references: [id], onDelete: Cascade)
+  permissoes    PerfilPermissao[]
+  usuarios      Usuario[]
+
+  @@unique([empresaId, nome])
+  @@map("perfis")
+}
+
+model Permissao {
+  id            String    @id @default(cuid())
+  modulo        String
+  acao          String
+  descricao     String?
+  criadoEm      DateTime  @default(now()) @map("criado_em")
+
+  perfis        PerfilPermissao[]
+
+  @@unique([modulo, acao])
+  @@map("permissoes")
+}
+
+model PerfilPermissao {
+  id            String    @id @default(cuid())
+  perfilId      String    @map("perfil_id")
+  permissaoId   String    @map("permissao_id")
+  criadoEm      DateTime  @default(now()) @map("criado_em")
+
+  perfil        Perfil    @relation(fields: [perfilId], references: [id], onDelete: Cascade)
+  permissao     Permissao @relation(fields: [permissaoId], references: [id], onDelete: Cascade)
+
+  @@unique([perfilId, permissaoId])
+  @@map("perfil_permissoes")
+}
+
+// ============================================================
+// PRODUTOS
+// ============================================================
+
+model Categoria {
+  id            String    @id @default(cuid())
+  empresaId     String    @map("empresa_id")
+  nome          String
+  descricao     String?
+  parentId      String?   @map("parent_id")
+  ordem         Int       @default(0)
+  ativa         Boolean   @default(true)
+  criadoEm      DateTime  @default(now()) @map("criado_em")
+  atualizadoEm  DateTime  @updatedAt @map("atualizado_em")
+
+  empresa       Empresa    @relation(fields: [empresaId], references: [id], onDelete: Cascade)
+  parent        Categoria? @relation("CategoriaHierarquia", fields: [parentId], references: [id])
+  filhas        Categoria[] @relation("CategoriaHierarquia")
+  produtos      Produto[]
+
+  @@map("categorias")
+}
+
+model UnidadeMedida {
+  id            String    @id @default(cuid())
+  empresaId     String    @map("empresa_id")
+  nome          String
+  sigla         String
+  criadoEm      DateTime  @default(now()) @map("criado_em")
+
+  empresa       Empresa   @relation(fields: [empresaId], references: [id], onDelete: Cascade)
+  produtos      Produto[]
+
+  @@unique([empresaId, sigla])
+  @@map("unidades_medida")
+}
+
+model Produto {
+  id              String    @id @default(cuid())
+  empresaId       String    @map("empresa_id")
+  categoriaId     String?   @map("categoria_id")
+  unidadeMedidaId String?   @map("unidade_medida_id")
+  nome            String
+  descricao       String?
+  sku             String?
+  codigoBarras    String?   @map("codigo_barras")
+  custoUnitario   Float     @default(0) @map("custo_unitario")
+  precoVenda      Float     @default(0) @map("preco_venda")
+  margemLucro     Float     @default(0) @map("margem_lucro")
+  estoqueMinimo   Float     @default(0) @map("estoque_minimo")
+  controlaLote    Boolean   @default(false) @map("controla_lote")
+  controlaValidade Boolean  @default(false) @map("controla_validade")
+  imagens         String[]  @default([])
+  ativo           Boolean   @default(true)
+  deletadoEm      DateTime? @map("deletado_em")
+  criadoEm        DateTime  @default(now()) @map("criado_em")
+  atualizadoEm    DateTime  @updatedAt @map("atualizado_em")
+
+  empresa         Empresa        @relation(fields: [empresaId], references: [id], onDelete: Cascade)
+  categoria       Categoria?     @relation(fields: [categoriaId], references: [id])
+  unidadeMedida   UnidadeMedida? @relation(fields: [unidadeMedidaId], references: [id])
+  variacoes       ProdutoVariacao[]
+  estoques        Estoque[]
+  movimentacoes   EstoqueMovimentacao[]
+  lotes           EstoqueLote[]
+  vendaItens      VendaItem[]
+  fornecedorProdutos FornecedorProduto[]
+
+  @@index([empresaId, sku])
+  @@index([empresaId, codigoBarras])
+  @@index([empresaId, nome])
+  @@map("produtos")
+}
+
+model ProdutoVariacao {
+  id            String    @id @default(cuid())
+  produtoId     String    @map("produto_id")
+  nome          String
+  valor         String
+  sku           String?
+  codigoBarras  String?   @map("codigo_barras")
+  precoAdicional Float    @default(0) @map("preco_adicional")
+  ativo         Boolean   @default(true)
+  criadoEm      DateTime  @default(now()) @map("criado_em")
+  atualizadoEm  DateTime  @updatedAt @map("atualizado_em")
+
+  produto       Produto   @relation(fields: [produtoId], references: [id], onDelete: Cascade)
+
+  @@map("produto_variacoes")
+}
+
+// ============================================================
+// ESTOQUE E RASTREABILIDADE
+// ============================================================
+
+model EstoqueLocalizacao {
+  id            String    @id @default(cuid())
+  filialId      String    @map("filial_id")
+  nome          String
+  descricao     String?
+  ativa         Boolean   @default(true)
+  criadoEm      DateTime  @default(now()) @map("criado_em")
+
+  filial        Filial    @relation(fields: [filialId], references: [id], onDelete: Cascade)
+  estoques      Estoque[]
+
+  @@map("estoque_localizacoes")
+}
+
+model Estoque {
+  id              String    @id @default(cuid())
+  produtoId       String    @map("produto_id")
+  filialId        String    @map("filial_id")
+  localizacaoId   String?   @map("localizacao_id")
+  quantidade      Float     @default(0)
+  reservado       Float     @default(0)
+  atualizadoEm    DateTime  @updatedAt @map("atualizado_em")
+
+  produto         Produto              @relation(fields: [produtoId], references: [id], onDelete: Cascade)
+  filial          Filial               @relation(fields: [filialId], references: [id], onDelete: Cascade)
+  localizacao     EstoqueLocalizacao?  @relation(fields: [localizacaoId], references: [id])
+
+  @@unique([produtoId, filialId, localizacaoId])
+  @@index([filialId])
+  @@map("estoques")
+}
+
+model EstoqueLote {
+  id              String    @id @default(cuid())
+  produtoId       String    @map("produto_id")
+  numeroLote      String    @map("numero_lote")
+  dataFabricacao  DateTime? @map("data_fabricacao")
+  dataValidade    DateTime? @map("data_validade")
+  quantidadeInicial Float   @map("quantidade_inicial")
+  quantidadeAtual Float     @map("quantidade_atual")
+  custoUnitario   Float?    @map("custo_unitario")
+  fornecedorId    String?   @map("fornecedor_id")
+  observacao      String?
+  ativo           Boolean   @default(true)
+  criadoEm        DateTime  @default(now()) @map("criado_em")
+  atualizadoEm    DateTime  @updatedAt @map("atualizado_em")
+
+  produto         Produto      @relation(fields: [produtoId], references: [id], onDelete: Cascade)
+  fornecedor      Fornecedor?  @relation(fields: [fornecedorId], references: [id])
+  movimentacoes   EstoqueMovimentacao[]
+  vendaItens      VendaItem[]
+
+  @@unique([produtoId, numeroLote])
+  @@index([produtoId])
+  @@index([dataValidade])
+  @@map("estoque_lotes")
+}
+
+// LEDGER — IMUTÁVEL. Nunca atualizar ou deletar registros aqui.
+model EstoqueMovimentacao {
+  id              String    @id @default(cuid())
+  produtoId       String    @map("produto_id")
+  filialId        String    @map("filial_id")
+  loteId          String?   @map("lote_id")
+  usuarioId       String    @map("usuario_id")
+  tipo            TipoMovimentacao
+  quantidade      Float
+  saldoAnterior   Float     @map("saldo_anterior")
+  saldoPosterior  Float     @map("saldo_posterior")
+  custoUnitario   Float?    @map("custo_unitario")
+  documentoTipo   String?   @map("documento_tipo")
+  documentoId     String?   @map("documento_id")
+  origemTipo      String?   @map("origem_tipo")
+  origemId        String?   @map("origem_id")
+  motivo          String?
+  observacao       String?
+  estornoDeId     String?   @map("estorno_de_id")
+  ip              String?
+  criadoEm        DateTime  @default(now()) @map("criado_em")
+
+  produto         Produto   @relation(fields: [produtoId], references: [id])
+  filial          Filial    @relation(fields: [filialId], references: [id])
+  lote            EstoqueLote? @relation(fields: [loteId], references: [id])
+  usuario         Usuario   @relation(fields: [usuarioId], references: [id])
+  estornoDe       EstoqueMovimentacao? @relation("Estornos", fields: [estornoDeId], references: [id])
+  estornos        EstoqueMovimentacao[] @relation("Estornos")
+
+  @@index([produtoId, criadoEm])
+  @@index([filialId, criadoEm])
+  @@index([usuarioId])
+  @@index([documentoTipo, documentoId])
+  @@map("estoque_movimentacoes")
+}
+
+enum TipoMovimentacao {
+  ENTRADA
+  SAIDA
+  TRANSFERENCIA_ENTRADA
+  TRANSFERENCIA_SAIDA
+  AJUSTE_POSITIVO
+  AJUSTE_NEGATIVO
+  DEVOLUCAO
+  CANCELAMENTO
+  VENDA
+  ESTORNO
+}
+
+// ============================================================
+// VENDAS
+// ============================================================
+
+model Venda {
+  id              String    @id @default(cuid())
+  filialId        String    @map("filial_id")
+  clienteId       String?   @map("cliente_id")
+  usuarioId       String    @map("usuario_id")
+  numero          Int
+  status          StatusVenda @default(CONCLUIDA)
+  subtotal        Float     @default(0)
+  desconto        Float     @default(0)
+  descontoTipo    DescontoTipo @default(VALOR) @map("desconto_tipo")
+  total           Float     @default(0)
+  observacao      String?
+  canceladaEm     DateTime? @map("cancelada_em")
+  motivoCancelamento String? @map("motivo_cancelamento")
+  criadoEm        DateTime  @default(now()) @map("criado_em")
+  atualizadoEm    DateTime  @updatedAt @map("atualizado_em")
+
+  filial          Filial    @relation(fields: [filialId], references: [id])
+  cliente         Cliente?  @relation(fields: [clienteId], references: [id])
+  usuario         Usuario   @relation(fields: [usuarioId], references: [id])
+  itens           VendaItem[]
+  pagamentos      VendaPagamento[]
+
+  @@index([filialId, criadoEm])
+  @@index([clienteId])
+  @@index([usuarioId])
+  @@map("vendas")
+}
+
+enum StatusVenda {
+  PENDENTE
+  CONCLUIDA
+  CANCELADA
+}
+
+enum DescontoTipo {
+  VALOR
+  PERCENTUAL
+}
+
+model VendaItem {
+  id              String    @id @default(cuid())
+  vendaId         String    @map("venda_id")
+  produtoId       String    @map("produto_id")
+  loteId          String?   @map("lote_id")
+  quantidade      Float
+  precoUnitario   Float     @map("preco_unitario")
+  custoUnitario   Float     @map("custo_unitario")
+  desconto        Float     @default(0)
+  total           Float
+  criadoEm        DateTime  @default(now()) @map("criado_em")
+
+  venda           Venda     @relation(fields: [vendaId], references: [id], onDelete: Cascade)
+  produto         Produto   @relation(fields: [produtoId], references: [id])
+  lote            EstoqueLote? @relation(fields: [loteId], references: [id])
+
+  @@index([vendaId])
+  @@index([produtoId])
+  @@map("venda_itens")
+}
+
+model VendaPagamento {
+  id              String    @id @default(cuid())
+  vendaId         String    @map("venda_id")
+  formaPagamento  FormaPagamento @map("forma_pagamento")
+  valor           Float
+  parcelas        Int       @default(1)
+  observacao      String?
+  criadoEm        DateTime  @default(now()) @map("criado_em")
+
+  venda           Venda     @relation(fields: [vendaId], references: [id], onDelete: Cascade)
+
+  @@map("venda_pagamentos")
+}
+
+enum FormaPagamento {
+  DINHEIRO
+  CARTAO_CREDITO
+  CARTAO_DEBITO
+  PIX
+  BOLETO
+  TRANSFERENCIA
+  CHEQUE
+  CREDIARIO
+  OUTRO
+}
+
+// ============================================================
+// FINANCEIRO
+// ============================================================
+
+model CentroCusto {
+  id            String    @id @default(cuid())
+  empresaId     String    @map("empresa_id")
+  nome          String
+  descricao     String?
+  ativo         Boolean   @default(true)
+  criadoEm      DateTime  @default(now()) @map("criado_em")
+  atualizadoEm  DateTime  @updatedAt @map("atualizado_em")
+
+  empresa       Empresa   @relation(fields: [empresaId], references: [id], onDelete: Cascade)
+  contasPagar   ContaPagar[]
+  contasReceber ContaReceber[]
+
+  @@map("centros_custo")
+}
+
+model ContaPagar {
+  id              String    @id @default(cuid())
+  empresaId       String    @map("empresa_id")
+  centroCustoId   String?   @map("centro_custo_id")
+  fornecedorId    String?   @map("fornecedor_id")
+  descricao       String
+  valor           Float
+  valorPago       Float     @default(0) @map("valor_pago")
+  dataVencimento  DateTime  @map("data_vencimento")
+  dataPagamento   DateTime? @map("data_pagamento")
+  status          StatusConta @default(PENDENTE)
+  categoria       String?
+  observacao       String?
+  deletadoEm      DateTime? @map("deletado_em")
+  criadoEm        DateTime  @default(now()) @map("criado_em")
+  atualizadoEm    DateTime  @updatedAt @map("atualizado_em")
+
+  empresa         Empresa      @relation(fields: [empresaId], references: [id], onDelete: Cascade)
+  centroCusto     CentroCusto? @relation(fields: [centroCustoId], references: [id])
+  fornecedor      Fornecedor?  @relation(fields: [fornecedorId], references: [id])
+
+  @@index([empresaId, dataVencimento])
+  @@index([status])
+  @@map("contas_pagar")
+}
+
+model ContaReceber {
+  id              String    @id @default(cuid())
+  empresaId       String    @map("empresa_id")
+  centroCustoId   String?   @map("centro_custo_id")
+  clienteId       String?   @map("cliente_id")
+  descricao       String
+  valor           Float
+  valorRecebido   Float     @default(0) @map("valor_recebido")
+  dataVencimento  DateTime  @map("data_vencimento")
+  dataRecebimento DateTime? @map("data_recebimento")
+  status          StatusConta @default(PENDENTE)
+  categoria       String?
+  observacao       String?
+  deletadoEm      DateTime? @map("deletado_em")
+  criadoEm        DateTime  @default(now()) @map("criado_em")
+  atualizadoEm    DateTime  @updatedAt @map("atualizado_em")
+
+  empresa         Empresa      @relation(fields: [empresaId], references: [id], onDelete: Cascade)
+  centroCusto     CentroCusto? @relation(fields: [centroCustoId], references: [id])
+  cliente         Cliente?     @relation(fields: [clienteId], references: [id])
+
+  @@index([empresaId, dataVencimento])
+  @@index([status])
+  @@map("contas_receber")
+}
+
+enum StatusConta {
+  PENDENTE
+  PAGA
+  PARCIAL
+  VENCIDA
+  CANCELADA
+}
+
+model FluxoCaixa {
+  id              String    @id @default(cuid())
+  filialId        String    @map("filial_id")
+  tipo            TipoFluxo
+  valor           Float
+  descricao       String
+  categoria       String?
+  documentoTipo   String?   @map("documento_tipo")
+  documentoId     String?   @map("documento_id")
+  criadoEm        DateTime  @default(now()) @map("criado_em")
+
+  filial          Filial    @relation(fields: [filialId], references: [id])
+
+  @@index([filialId, criadoEm])
+  @@map("fluxo_caixa")
+}
+
+enum TipoFluxo {
+  ENTRADA
+  SAIDA
+}
+
+// ============================================================
+// CLIENTES E FORNECEDORES
+// ============================================================
+
+model Cliente {
+  id              String    @id @default(cuid())
+  empresaId       String    @map("empresa_id")
+  nome            String
+  tipoPessoa      TipoPessoa @default(FISICA) @map("tipo_pessoa")
+  cpfCnpj         String?   @map("cpf_cnpj")
+  email           String?
+  telefone        String?
+  endereco        String?
+  cidade          String?
+  estado          String?
+  cep             String?
+  limiteCredito   Float     @default(0) @map("limite_credito")
+  saldoDevedor    Float     @default(0) @map("saldo_devedor")
+  pontosFidelidade Int      @default(0) @map("pontos_fidelidade")
+  observacao       String?
+  ativo           Boolean   @default(true)
+  deletadoEm      DateTime? @map("deletado_em")
+  criadoEm        DateTime  @default(now()) @map("criado_em")
+  atualizadoEm    DateTime  @updatedAt @map("atualizado_em")
+
+  empresa         Empresa   @relation(fields: [empresaId], references: [id], onDelete: Cascade)
+  vendas          Venda[]
+  contasReceber   ContaReceber[]
+
+  @@index([empresaId, nome])
+  @@index([cpfCnpj])
+  @@map("clientes")
+}
+
+enum TipoPessoa {
+  FISICA
+  JURIDICA
+}
+
+model Fornecedor {
+  id              String    @id @default(cuid())
+  empresaId       String    @map("empresa_id")
+  nome            String
+  tipoPessoa      TipoPessoa @default(JURIDICA) @map("tipo_pessoa")
+  cpfCnpj         String?   @map("cpf_cnpj")
+  email           String?
+  telefone        String?
+  endereco        String?
+  cidade          String?
+  estado          String?
+  cep             String?
+  contato         String?
+  observacao       String?
+  ativo           Boolean   @default(true)
+  deletadoEm      DateTime? @map("deletado_em")
+  criadoEm        DateTime  @default(now()) @map("criado_em")
+  atualizadoEm    DateTime  @updatedAt @map("atualizado_em")
+
+  empresa         Empresa   @relation(fields: [empresaId], references: [id], onDelete: Cascade)
+  produtos        FornecedorProduto[]
+  lotes           EstoqueLote[]
+  contasPagar     ContaPagar[]
+
+  @@index([empresaId, nome])
+  @@map("fornecedores")
+}
+
+model FornecedorProduto {
+  id              String    @id @default(cuid())
+  fornecedorId    String    @map("fornecedor_id")
+  produtoId       String    @map("produto_id")
+  codigoFornecedor String?  @map("codigo_fornecedor")
+  custoUnitario   Float?    @map("custo_unitario")
+  prazoEntrega    Int?      @map("prazo_entrega")
+  criadoEm        DateTime  @default(now()) @map("criado_em")
+
+  fornecedor      Fornecedor @relation(fields: [fornecedorId], references: [id], onDelete: Cascade)
+  produto         Produto    @relation(fields: [produtoId], references: [id], onDelete: Cascade)
+
+  @@unique([fornecedorId, produtoId])
+  @@map("fornecedor_produtos")
+}
+
+// ============================================================
+// AUDITORIA
+// ============================================================
+
+model AuditoriaLog {
+  id              String    @id @default(cuid())
+  usuarioId       String?   @map("usuario_id")
+  empresaId       String?   @map("empresa_id")
+  entidade        String
+  entidadeId      String    @map("entidade_id")
+  acao            AcaoAuditoria
+  campo           String?
+  valorAnterior   String?   @map("valor_anterior")
+  valorNovo       String?   @map("valor_novo")
+  metadados       Json?
+  ip              String?
+  criadoEm        DateTime  @default(now()) @map("criado_em")
+
+  usuario         Usuario?  @relation(fields: [usuarioId], references: [id])
+
+  @@index([entidade, entidadeId])
+  @@index([usuarioId, criadoEm])
+  @@index([empresaId, criadoEm])
+  @@map("auditoria_logs")
+}
+
+enum AcaoAuditoria {
+  CRIAR
+  ATUALIZAR
+  DELETAR
+  ESTORNAR
+  LOGIN
+  LOGOUT
+}
